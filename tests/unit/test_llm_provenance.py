@@ -18,6 +18,7 @@ from skillspector.llm_provenance import (
 )
 from skillspector.llm_utils import new_inference_usage_collector
 from skillspector.providers.chat_models import create_openai_compatible_chat_model
+from skillspector.providers.gemini import GeminiProvider
 from skillspector.providers.nv_build import NvBuildProvider
 
 
@@ -301,6 +302,43 @@ def test_nv_build_adapter_default_is_recorded_without_a_user_override(
     }
     assert result["determinism"]["control_status"] == "provider_defaults"
     assert result["determinism"]["provider_guarantee"] is False
+
+
+def test_gemini_reports_forwarded_sampling_controls(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = GeminiProvider()
+    monkeypatch.setattr(
+        provider,
+        "_resolve_credentials",
+        lambda deadline: ("test-token", "https://gemini.example.test/openapi"),
+    )
+    monkeypatch.setattr("skillspector.llm_provenance.get_active_provider", lambda: provider)
+    monkeypatch.setattr("skillspector.llm_provenance.get_model_config_provider", lambda: provider)
+    monkeypatch.setattr("skillspector.llm_utils.get_active_provider", lambda: provider)
+    monkeypatch.setenv("SKILLSPECTOR_TEMPERATURE", "0.2")
+    monkeypatch.setenv("SKILLSPECTOR_SEED", "7")
+    monkeypatch.setenv("SKILLSPECTOR_REASONING_EFFORT", "low")
+    model = "gemini-3.5-flash"
+    chat_model = provider.create_chat_model(model, max_tokens=128)
+    collector = new_inference_usage_collector(
+        node="meta_analyzer",
+        request_kind="structured_output",
+        model=model,
+        chat_model=chat_model,
+    )
+    collector.mark_response_received()
+
+    result = sanitize_llm_provenance(
+        capture_llm_provenance(_models(model)),
+        use_llm=True,
+        inference_usage=collector.snapshot(),
+    )
+
+    sampling = result["sampling"]
+    assert sampling["temperature"]["forwarded_to_client"] == 0.2
+    assert sampling["seed"]["forwarded_to_client"] == 7
+    assert sampling["reasoning_effort"]["forwarded_to_client"] == "low"
+    assert all(control["adapter_support"] for control in sampling.values())
+    assert result["determinism"]["control_status"] == "best_effort_controls_forwarded"
 
 
 def test_gpt_5_4_reports_only_controls_retained_by_request_payload(
