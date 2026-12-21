@@ -2936,6 +2936,27 @@ class TestLLMAnalysisResult:
         )
         assert f2.end_line == 5
 
+    @pytest.mark.parametrize(
+        ("start_line", "end_line", "expected_start", "expected_end"),
+        [
+            (0, 0, 1, None),
+            (12, 4, 12, None),
+            (3, 3, 3, 3),
+            (3, 5, 3, 5),
+        ],
+    )
+    def test_end_line_before_start_line_is_dropped(
+        self, start_line: int, end_line: int, expected_start: int, expected_end: int | None
+    ) -> None:
+        f = LLMFinding(
+            rule_id="X",
+            message="x",
+            severity="LOW",
+            start_line=start_line,
+            end_line=end_line,
+        )
+        assert (f.start_line, f.end_line) == (expected_start, expected_end)
+
     def test_to_finding(self) -> None:
         f = LLMFinding(
             rule_id="SEC-001",

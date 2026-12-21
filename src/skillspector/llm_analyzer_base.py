@@ -42,7 +42,7 @@ from typing import Any, Literal, cast, get_args
 
 import tiktoken
 from langchain_core.messages import BaseMessage
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from tiktoken import registry as tiktoken_registry
 
 from skillspector.inference_usage import (
@@ -889,6 +889,14 @@ class LLMFinding(BaseModel):
         # whole-file finding, and normalising to the first line is better than
         # dropping the finding over an off-by-one.
         return v if v >= 1 else 1
+
+    @model_validator(mode="after")
+    def _drop_invalid_end_line(self) -> LLMFinding:
+        # An end line before the (clamped) start line is not a range. Keep the
+        # finding at its start line instead of reporting an invalid region.
+        if self.end_line is not None and self.end_line < self.start_line:
+            self.end_line = None
+        return self
 
     @field_validator("confidence", mode="before")
     @classmethod
